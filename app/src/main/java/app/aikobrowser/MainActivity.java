@@ -2707,8 +2707,10 @@ public final class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
-        s.setBuiltInZoomControls(true);
+        // 双指缩放改由 ScrollWebView 接管为“文字重排式缩放”：以捏合点为中心，文字按屏宽重新排版
+        s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
+        s.setSupportZoom(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setSupportMultipleWindows(true); // Safe user-gesture-only OAuth/SSO popups in onCreateWindow
@@ -3848,6 +3850,15 @@ public final class MainActivity extends Activity {
         Tab owner;
         private final java.util.function.IntSupplier scrollRange = this::maxScrollY;
 
+        // ===== 双指缩放重排（pinch-to-reflow-zoom）会话状态 =====
+        private boolean zoomSession;
+        private boolean zoomAnchorReady;
+        private float zoomSpan0;
+        private int zoomStart, zoomWant, zoomApplied;
+        private float zoomLastFx, zoomLastFy;
+        private float zoomStepFx = Float.NaN, zoomStepFy = Float.NaN;
+        private String zoomHost;
+
         ScrollWebView(android.content.Context context, Tab owner) {
             super(context);
             this.owner = owner;
@@ -3855,6 +3866,136 @@ public final class MainActivity extends Activity {
 
         void setOwner(Tab next) {
             this.owner = next;
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+            int action = ev.getActionMasked();
+            if (!zoomSession) {
+                if (action == MotionEvent.ACTION_POINTER_DOWN && ev.getPointerCount() == 2
+                        && startZoomSession(ev)) {
+                    zoomSession = true;
+                    return true;
+                }
+                return super.dispatchTouchEvent(ev);
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (ev.getPointerCount() >= 2) onZoomMove(ev);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                endZoomSession(action != MotionEvent.ACTION_CANCEL);
+                return true;
+            }
+            // 第三根手指按下等其余多指事件：吞掉，避免打断当前缩放会话
+            return true;
+        }
+
+        private String zoomArg(float v) {
+            return String.format(Locale.ROOT, "%.1f", v);
+        }
+
+        /** 第二根手指落下：接管为文字重排式缩放。返回 true 表示已建立会话。 */
+        private boolean startZoomSession(MotionEvent ev) {
+            Tab tab = owner;
+            if (tab == null || tab.view != this || tab != current || onHome) return false;
+            if (findTarget != null || fullscreen != null) return false;
+            if (elementPicker != null && elementPicker.isActive()) return false;
+            String host = tab.cachedHost;
+            if (host == null || !HttpUrlUtil.isHttp(tab.url)) return false;
+            float x0 = ev.getX(0), y0 = ev.getY(0), x1 = ev.getX(1), y1 = ev.getY(1);
+            float span = (float) Math.hypot(x0 - x1, y0 - y1);
+            if (span < dp(10)) return false;
+            zoomSpan0 = span;
+            zoomLastFx = (x0 + x1) * 0.5f;
+            zoomLastFy = (y0 + y1) * 0.5f;
+            zoomStepFx = Float.NaN;
+            zoomStepFy = Float.NaN;
+            zoomHost = host;
+            SiteProfile profile = siteProfile(host);
+            zoomStart = profile.zoom;
+            zoomWant = zoomStart;
+            zoomApplied = zoomStart;
+            zoomAnchorReady = false;
+            // 先取消 WebView 已被第一根手指带起的滚动/按压，后续事件全部由本类消费
+            try {
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            } catch (RuntimeException ignored) {}
+            final Tab fTab = tab;
+            evaluateJavascript(PageToolkit.reflowZoomScript()
+                    + "window.__aikoReflowZoom&&window.__aikoReflowZoom.begin("
+                    + zoomArg(zoomLastFx) + "," + zoomArg(zoomLastFy) + "," + zoomStart + ")",
+                    value -> {
+                        if (owner != fTab || !zoomSession || fTab != current) return;
+                        zoomAnchorReady = true;
+                        if (zoomWant != zoomApplied || !Float.isNaN(zoomStepFx)) {
+                            zoomStepFx = zoomLastFx;
+                            zoomStepFy = zoomLastFy;
+                            applyZoomStep(zoomWant, zoomLastFx, zoomLastFy);
+                        }
+                    });
+            return true;
+        }
+
+        private void onZoomMove(MotionEvent ev) {
+            float x0 = ev.getX(0), y0 = ev.getY(0), x1 = ev.getX(1), y1 = ev.getY(1);
+            float span = (float) Math.hypot(x0 - x1, y0 - y1);
+            float fx = (x0 + x1) * 0.5f;
+            float fy = (y0 + y1) * 0.5f;
+            int z = zoomWant;
+            if (zoomSpan0 > 0f && span > 1f) {
+                z = Math.round(zoomStart * (span / zoomSpan0));
+                if (z < SiteProfile.MIN_ZOOM) z = SiteProfile.MIN_ZOOM;
+                if (z > SiteProfile.MAX_ZOOM) z = SiteProfile.MAX_ZOOM;
+            }
+            zoomLastFx = fx;
+            zoomLastFy = fy;
+            if (!zoomAnchorReady) {
+                zoomWant = z;
+                return;
+            }
+            if (z != zoomApplied || fx != zoomStepFx || fy != zoomStepFy) {
+                zoomStepFx = fx;
+                zoomStepFy = fy;
+                applyZoomStep(z, fx, fy);
+            }
+        }
+
+        private void applyZoomStep(int z, float fx, float fy) {
+            zoomWant = z;
+            Tab tab = owner;
+            if (tab == null || tab.view != this || tab != current) return;
+            if (z != zoomApplied) {
+                int textZoom = Math.max(1, Math.round(tab.baseTextZoom * z / 100f));
+                WebSettings st = getSettings();
+                if (st.getTextZoom() != textZoom) st.setTextZoom(textZoom);
+                zoomApplied = z;
+            }
+            evaluateJavascript("window.__aikoReflowZoom&&window.__aikoReflowZoom.step("
+                    + zoomArg(fx) + "," + zoomArg(fy) + "," + z + ")", null);
+        }
+
+        private void endZoomSession(boolean commit) {
+            zoomSession = false;
+            zoomAnchorReady = false;
+            evaluateJavascript("window.__aikoReflowZoom&&window.__aikoReflowZoom.end()", null);
+            Tab tab = owner;
+            if (tab != null && tab.view == this) {
+                if (commit) {
+                    if (zoomHost != null && zoomApplied != zoomStart) {
+                        SiteProfile latest = siteProfile(zoomHost);
+                        if (latest.zoom != zoomApplied) saveSiteProfile(zoomHost, latest.withZoom(zoomApplied));
+                        toast("字号 " + zoomApplied + "% · 已按屏宽重排");
+                    }
+                } else if (zoomApplied != zoomStart && tab == current) {
+                    WebSettings st = getSettings();
+                    st.setTextZoom(Math.max(1, Math.round(tab.baseTextZoom * zoomStart / 100f)));
+                }
+            }
+            zoomHost = null;
         }
 
         int maxScrollY() {

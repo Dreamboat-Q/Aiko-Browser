@@ -4,10 +4,13 @@ Aiko Browser 是基于 Android 系统 WebView 的 Java 浏览器，支持 Androi
 
 [下载 v0.7.0 APK](https://github.com/UndergroundAlzar/Aiko-Browser/releases/download/v0.7.0/Aiko-Browser-0.7.0.apk) · [SHA256SUMS.txt](https://github.com/UndergroundAlzar/Aiko-Browser/releases/download/v0.7.0/SHA256SUMS.txt) · [发行说明](https://github.com/UndergroundAlzar/Aiko-Browser/releases/tag/v0.7.0) · [不变量与形式化证明](docs/INVARIANTS_AND_PROOFS.md) · [English](docs/README.en.md)
 
+> **个人自用修改版（Dreamboat-Q fork）**：在 v0.7.0 基础上新增「双指中心缩放 + 文字按屏宽重排」，详见 [docs/REFLOW_ZOOM.md](docs/REFLOW_ZOOM.md)。上游仓库未声明 LICENSE，本 fork 的修改仅个人自用，构建产物只在私有仓库保存、不公开分发。
+
 ## 功能与设置
 
 | 功能 | 使用方式 |
 | --- | --- |
+| [双指缩放重排](docs/REFLOW_ZOOM.md) | 在网页任意位置双指捏合，以捏合点文字为锚点缩放（50%–250%），文字按屏宽重排、不横向裁切，按站点记忆字号。 |
 | [命令面板与工作区](docs/CUSTOMIZATION.md#hyperion) | 输入 `/cmd` 呼出全能模糊搜索面板（跨打开标签、书签、历史、工具与 `/指令`）。输入 `/ws` 将全部标签保存为命名工作区快照并支持一键恢复或导出 Markdown，工作区随备份迁移。 |
 | [页面提纯与专注](docs/CUSTOMIZATION.md#hyperion) | 输入 `/toc` 查看 H1–H4 章节目录与中英文阅读时长估算，`/md` 一键提取整页 Markdown 到剪贴板，`/focus` 隐藏侧栏与推荐干扰，`/noimg` 切换全局省流无图模式。 |
 | [Hyperion 态势舱](docs/CUSTOMIZATION.md#hyperion) | 输入 `/perf` 查看实时拦截统计、估算节省流量与 Top 拦截域名，并可在手机上直接运行 Hyperion 过滤引擎实时跑分自测。 |

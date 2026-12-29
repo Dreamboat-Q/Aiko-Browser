@@ -440,6 +440,77 @@ public final class PageToolkit {
                 + "})();";
     }
 
+    /**
+     * 双指缩放重排（pinch-to-reflow-zoom）页面端辅助：
+     *  - 捏合开始时在焦点处拿一个文本锚点（caretRangeFromPoint，退化为 elementFromPoint）
+     *  - 每次 Java 端改完 textZoom（WebView 原生按新字号重排）后，按同一锚点重算位置并滚动补偿，
+     *    让触点下的文字不跳；宽视口页面（无 viewport，概览缩放显示）同样按布局坐标折算
+     * 坐标均为 WebView 视图像素，内部按 devicePixelRatio / visualViewport 折算成 CSS 像素。
+     */
+    static String reflowZoomScript() {
+        return "(function(){"
+                + "if(window.__aikoReflowZoom)return;"
+                + "var st=null;"
+                + "function vvXY(vx,vy){"
+                + "var dpr=window.devicePixelRatio||1;var vv=window.visualViewport;"
+                + "var s=(vv&&vv.scale)?vv.scale:1;"
+                + "return{x:(vv?vv.offsetLeft:0)+(vx/dpr)/s,y:(vv?vv.offsetTop:0)+(vy/dpr)/s};}"
+                + "function makeAnchor(x,y){"
+                + "var a={node:null,offset:0,el:null};"
+                + "try{if(document.caretRangeFromPoint){var r=document.caretRangeFromPoint(x,y);"
+                + "if(r&&r.startContainer){a.node=r.startContainer;a.offset=r.startOffset;}}}catch(e){}"
+                + "if(!a.node){try{var el=document.elementFromPoint(x,y);if(el)a.el=el;}catch(e){}}"
+                + "return a;}"
+                + "function measure(a){"
+                + "if(!a)return null;"
+                + "try{var n=a.node;"
+                + "if(n&&n.isConnected!==false){"
+                + "var r=document.createRange();"
+                + "if(n.nodeType===3){var len=n.data.length;"
+                + "if(len>0){var off=Math.max(0,Math.min(a.offset,len-1));r.setStart(n,off);r.setEnd(n,off+1);}"
+                + "else{r.selectNode(n);}}"
+                + "else if(n.nodeType===1){var kids=n.childNodes;"
+                + "if(kids&&kids.length){var c=kids[Math.min(a.offset,kids.length-1)];"
+                + "if(c.nodeType===3&&c.data.length){r.setStart(c,0);r.setEnd(c,1);}else{r.selectNodeContents(c);}}"
+                + "else{r.selectNode(n);}}"
+                + "else{r=null;}"
+                + "if(r){var b=r.getBoundingClientRect();if(b&&(b.height>0||b.width>0))return b;}}}catch(e){}"
+                + "if(a.el&&a.el.isConnected!==false){try{var eb=a.el.getBoundingClientRect();"
+                + "if(eb.height>0||eb.width>0)return eb;}catch(e){}}"
+                + "return null;}"
+                + "function correct(){"
+                + "if(!st)return true;"
+                + "var r=measure(st.anchor);if(!r)return true;"
+                + "var f=vvXY(st.vx,st.vy);"
+                + "var ratio=st.z/st.z0;"
+                + "var targetTop=f.y-st.off*ratio;"
+                + "var delta=r.top-targetTop;"
+                + "if(window.scrollX){try{window.scrollTo(0,window.scrollY);}catch(e){}}"
+                + "if(Math.abs(delta)>0.5){try{window.scrollBy(0,delta);}catch(e){}return false;}"
+                + "return true;}"
+                + "function schedule(){"
+                + "if(!st)return;st.pending=true;if(st.raf)return;"
+                + "var tries=0,calm=0;"
+                + "var tick=function(){if(!st)return;st.raf=0;"
+                + "var had=st.pending;st.pending=false;"
+                + "var ok=correct();tries++;"
+                + "if(ok&&!had)calm++;else calm=0;"
+                + "if(tries>=24){if(st.pending){tries=0;calm=0;}else{st.raf=0;return;}}"
+                + "if(calm<3||tries<5){st.raf=requestAnimationFrame(tick);}else{st.raf=0;}};"
+                + "st.raf=requestAnimationFrame(tick);}"
+                + "window.__aikoReflowZoom={"
+                + "begin:function(vx,vy,z){"
+                + "var f=vvXY(vx,vy);var a=makeAnchor(f.x,f.y);var r0=measure(a);"
+                + "var off=r0?(f.y-r0.top):0;"
+                + "if(!isFinite(off)||off>600||off<-600)off=0;"
+                + "st={anchor:a,z0:z,z:z,vx:vx,vy:vy,off:off,raf:0,pending:false};"
+                + "schedule();return 1;},"
+                + "step:function(vx,vy,z){if(!st)return 0;st.vx=vx;st.vy=vy;st.z=z;schedule();return 1;},"
+                + "end:function(){if(st&&st.raf){try{cancelAnimationFrame(st.raf);}catch(e){}}st=null;return 1;}"
+                + "};"
+                + "})();";
+    }
+
     static String jsQuote(String s) {
         if (s == null) return "\"\"";
         StringBuilder out = new StringBuilder(s.length() + 16);

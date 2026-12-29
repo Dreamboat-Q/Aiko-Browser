@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * Encoded compactly into a backwards-compatible 32-bit integer bitmask:
  * - bit 0: desktop mode
  * - bit 1: block images
- * - bits 2..9: text zoom percentage (50..200)
+ * - bits 2..9: text zoom percentage (50..250)
  * - bit 10: UNLOCK_COPY (defeat copy/selection blocks)
  * - bit 11: BABEL_AUTO (auto-translate site)
  * - bit 12: BABEL_NEVER (never auto-translate site)
@@ -16,6 +16,9 @@ import java.util.regex.Pattern;
  */
 public final class SiteProfile {
     static final int DEFAULT_ZOOM = 100;
+    /** 站点字号 / 双指缩放重排的上下限（百分比）。 */
+    static final int MIN_ZOOM = 50;
+    static final int MAX_ZOOM = 250;
     private static final int ZOOM_SHIFT = 2;
     private static final int ZOOM_MASK = 0xFF;
 
@@ -40,7 +43,7 @@ public final class SiteProfile {
     public SiteProfile(boolean desktop, boolean blockImages, int zoom, int flags) {
         this.desktop = desktop;
         this.blockImages = blockImages;
-        this.zoom = zoom >= 50 && zoom <= 200 ? zoom : DEFAULT_ZOOM;
+        this.zoom = zoom >= MIN_ZOOM && zoom <= MAX_ZOOM ? zoom : DEFAULT_ZOOM;
         int cleanFlags = flags & EXTRA_FLAGS_MASK;
         if ((cleanFlags & BABEL_AUTO) != 0 && (cleanFlags & BABEL_NEVER) != 0) {
             cleanFlags &= ~BABEL_AUTO;
@@ -84,7 +87,7 @@ public final class SiteProfile {
     static SiteProfile decode(int stored) {
         if (stored == 0) return DEFAULT;
         int text = (stored >>> ZOOM_SHIFT) & ZOOM_MASK;
-        if (text < 50 || text > 200) return DEFAULT;
+        if (text < MIN_ZOOM || text > MAX_ZOOM) return DEFAULT;
         return new SiteProfile((stored & 1) != 0, (stored & 2) != 0, text, stored & EXTRA_FLAGS_MASK);
     }
 
