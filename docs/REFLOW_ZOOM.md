@@ -1,5 +1,6 @@
 # 双指中心缩放 + 文字按屏宽重排（Aiko 个人修改版）
 
+> 版本：`0.7.0-reflow.1`（versionCode 20，基于上游 v0.7.0 / versionCode 19）。
 > 对应 issue：[UndergroundAlzar/Aiko-Browser#1](https://github.com/UndergroundAlzar/Aiko-Browser/issues/1) 需求 1。
 > 参考体验：360 极速浏览器 Android「设置 → 网页浏览设置 → 自动换行」开启后的双指缩放（360 用私有内核扩展 `WebSettingsExtension.setTextWrapEnabled()`，普通系统 WebView 没有这个 API，这里用「WebView 原生 textZoom + 自绘双指手势 + JS 文本锚点补偿」实现同类效果）。
 
